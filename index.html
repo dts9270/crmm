@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SBI Daily Work Tracker</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:Arial, "Noto Sans Devanagari", sans-serif;
+  background:linear-gradient(180deg,#eaf4ff,#f8fbff);
+  color:#1f2937;
+}
+.app{max-width:520px;margin:auto;padding:12px}
+.header{
+  background:linear-gradient(135deg,#003c78,#0068c9);
+  color:white;
+  border-radius:22px;
+  padding:18px;
+  box-shadow:0 12px 28px #003c7833;
+  position:relative;
+  overflow:hidden;
+}
+.header:after{
+  content:"🏦";
+  position:absolute;
+  right:18px;
+  top:16px;
+  font-size:54px;
+  opacity:.18;
+}
+.badge{font-size:12px;color:#ffe08a;font-weight:800}
+h1{font-size:24px;margin:6px 0 4px}
+.sub{font-size:13px;margin:0;color:#eaf4ff}
+.card{
+  background:white;
+  margin-top:12px;
+  padding:13px;
+  border-radius:18px;
+  box-shadow:0 7px 20px #00000012;
+  border:1px solid #dbeafe;
+}
+label{font-size:13px;font-weight:900;color:#003c78}
+input{
+  width:100%;
+  padding:11px;
+  margin:6px 0 10px;
+  border:1px solid #cbd5e1;
+  border-radius:12px;
+  font-size:15px;
+}
+.dash{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.box{
+  background:linear-gradient(180deg,#f8fbff,#eef6ff);
+  border:1px solid #dbeafe;
+  border-radius:15px;
+  padding:10px;
+}
+.box small{font-size:11px;color:#64748b}
+.box b{display:block;margin-top:4px;color:#003c78;font-size:17px}
+.full{grid-column:1/3}
+.task{
+  display:grid;
+  grid-template-columns:1fr 44px 44px 72px;
+  align-items:center;
+  gap:7px;
+  padding:8px 0;
+  border-bottom:1px solid #eef2f7;
+}
+.task:last-child{border-bottom:0}
+.taskName{font-size:13px;font-weight:900}
+.count{
+  background:#eaf3ff;
+  color:#003c78;
+  font-weight:900;
+  padding:9px 0;
+  text-align:center;
+  border-radius:12px;
+}
+button{
+  border:0;
+  border-radius:12px;
+  padding:10px;
+  font-weight:900;
+  cursor:pointer;
+}
+.add{background:#005baa;color:white}
+.minus{background:#fee2e2;color:#b91c1c}
+.primary{width:100%;background:#f6c343;color:#3b2500;margin-top:8px}
+.copy{width:100%;background:#0f9f6e;color:white;margin-top:8px}
+.pdf{width:100%;background:#003c78;color:white;margin-top:8px}
+.reset{width:100%;background:#dc2626;color:white;border:1px solid #991b1b;margin-top:8px}
+.report{
+  white-space:pre-line;
+  background:#f8fbff;
+  border:1px dashed #93c5fd;
+  padding:13px;
+  border-radius:15px;
+  font-size:14px;
+  line-height:1.55;
+}
+.footer{text-align:center;font-size:11px;color:#64748b;padding:15px}
+
+/* Custom Reset Modal */
+.modalOverlay{
+  display:none;
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.55);
+  z-index:999;
+  align-items:center;
+  justify-content:center;
+  padding:18px;
+}
+.modalBox{
+  background:white;
+  border-radius:22px;
+  padding:18px;
+  max-width:360px;
+  width:100%;
+  box-shadow:0 20px 50px rgba(0,0,0,.35);
+  border:2px solid #dbeafe;
+}
+.modalBox h3{margin:0 0 8px;color:#dc2626;font-size:20px}
+.modalBox p{font-size:14px;line-height:1.5;color:#374151}
+.modalActions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.cancelBtn{background:#e5e7eb;color:#111827;border:2px solid #9ca3af}
+.okBtn{background:#dc2626;color:white;border:2px solid #991b1b}
+.passBtn{width:100%;background:#003c78;color:white;margin-top:8px}
+@media print{
+  body{background:white}
+  .noPrint{display:none!important}
+  .app{max-width:100%;padding:0}
+  .card,.header{box-shadow:none}
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+  <div class="header noPrint">
+    <div class="badge">SBI DAILY PRODUCTIVITY</div>
+    <h1>Daily Work Tracker</h1>
+    <p class="sub">Auto Save • WhatsApp Report • PDF Report</p>
+  </div>
+
+  <div class="card noPrint">
+    <label>📅 Date</label>
+    <input type="date" id="date">
+
+    <label>👤 Name</label>
+    <input type="text" id="empName" placeholder="Harshada Gujar">
+
+    <label>🏦 Branch</label>
+    <input type="text" id="branch" placeholder="Ambajogai">
+  </div>
+
+  <div class="card noPrint">
+    <div class="dash">
+      <div class="box"><small>आजची स्थिती</small><b id="status">सुरू</b></div>
+      <div class="box"><small>सेवा प्रकार झाले</small><b id="types">00</b></div>
+      <div class="box full"><small>सर्वाधिक नोंद</small><b id="topWork">-</b></div>
+    </div>
+  </div>
+
+  <div class="card noPrint">
+    <h3 style="margin:0 0 8px;color:#003c78">✅ कामांची नोंद</h3>
+    <div id="tasks"></div>
+  </div>
+
+  <div class="card noPrint">
+    <button class="primary" onclick="generateReport()">📋 Report Generate करा</button>
+    <button class="copy" onclick="copyReport()">📲 WhatsApp Report Copy करा</button>
+    <button class="pdf" onclick="downloadPDF()">📄 PDF Report तयार करा</button>
+    <button class="reset" onclick="openResetModal()">🗑️ Reset Data</button>
+  </div>
+
+  <div class="card" id="printArea">
+    <h3 style="margin:0 0 8px;color:#003c78">📄 Daily Report</h3>
+    <div class="report" id="report">Report generate करण्यासाठी बटण दाबा.</div>
+  </div>
+
+  <div class="footer noPrint">Designed for SBI Daily Productivity</div>
+</div>
+
+<div class="modalOverlay noPrint" id="resetModal">
+  <div class="modalBox">
+    <h3>⚠️ Reset Confirmation</h3>
+    <p>आपण निवडलेल्या तारखेचा data reset करू इच्छिता का?</p>
+    <div class="modalActions">
+      <button class="cancelBtn" onclick="closeResetModal()">Cancel</button>
+      <button class="okBtn" onclick="showPasswordBox()">OK Reset</button>
+    </div>
+    <div id="passwordBox" style="display:none;margin-top:12px">
+      <label>Reset Password</label>
+      <input type="password" id="resetPass" placeholder="Password टाका">
+      <button class="passBtn" onclick="confirmReset()">Password Verify करा</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const taskList=["Yono Registration","WhatsApp Banking","Feedback","Call Centre","ATM Request","Cheque Book Request","Statement","CBDC"];
+
+const dateEl=document.getElementById("date");
+const nameEl=document.getElementById("empName");
+const branchEl=document.getElementById("branch");
+const tasksEl=document.getElementById("tasks");
+const reportEl=document.getElementById("report");
+
+function today(){return new Date().toISOString().split("T")[0]}
+function key(){return "sbi_daily_tracker_" + dateEl.value}
+function getData(){
+  let saved=localStorage.getItem(key());
+  if(saved) return JSON.parse(saved);
+  let data={name:"",branch:"",counts:{}};
+  taskList.forEach(t=>data.counts[t]=0);
+  return data;
+}
+function saveData(data){
+  data.name=nameEl.value;
+  data.branch=branchEl.value;
+  localStorage.setItem(key(),JSON.stringify(data));
+}
+function loadData(){
+  let data=getData();
+  nameEl.value=data.name||"";
+  branchEl.value=data.branch||"";
+  renderTasks();
+}
+function renderTasks(){
+  let data=getData();
+  tasksEl.innerHTML="";
+  taskList.forEach(task=>{
+    let row=document.createElement("div");
+    row.className="task";
+    row.innerHTML=`
+      <div class="taskName">${task}</div>
+      <button class="minus" onclick="minusTask('${task}')">−</button>
+      <div class="count">${String(data.counts[task]).padStart(2,"0")}</div>
+      <button class="add" onclick="addTask('${task}')">+ Add</button>`;
+    tasksEl.appendChild(row);
+  });
+  updateDashboard();
+}
+function addTask(task){
+  let data=getData();
+  data.counts[task]++;
+  saveData(data);
+  renderTasks();
+}
+function minusTask(task){
+  let data=getData();
+  if(data.counts[task]>0)data.counts[task]--;
+  saveData(data);
+  renderTasks();
+}
+function updateDashboard(){
+  let data=getData();
+  let done=taskList.filter(t=>data.counts[t]>0);
+  document.getElementById("types").innerText=String(done.length).padStart(2,"0");
+  document.getElementById("status").innerText=done.length>0?"नोंद सुरू":"रिक्त";
+  let top="-",max=0;
+  taskList.forEach(t=>{
+    if(data.counts[t]>max){
+      max=data.counts[t];
+      top=t+" - "+String(max).padStart(2,"0");
+    }
+  });
+  document.getElementById("topWork").innerText=top;
+}
+function formatDate(d){
+  if(!d)return "-";
+  let [y,m,day]=d.split("-");
+  return `${day}/${m}/${y}`;
+}
+function generateReport(){
+  let data=getData();
+  saveData(data);
+  let lines="";
+  taskList.forEach(t=>{
+    lines+=`🎯 *${t}* :- ${String(data.counts[t]).padStart(2,"0")}\n`;
+  });
+  reportEl.innerText=`*Date* :- ${formatDate(dateEl.value)}
+
+*Name* :- ${nameEl.value || "-"}
+
+*Branch* :- ${branchEl.value || "-"}
+
+${lines}`;
+  return reportEl.innerText;
+}
+function copyReport(){
+  let text=generateReport();
+  navigator.clipboard.writeText(text).then(()=>alert("WhatsApp Report Copy झाला.")).catch(()=>alert("Copy support नाही. Report manually copy करा."));
+}
+function downloadPDF(){
+  generateReport();
+  window.print();
+}
+
+function openResetModal(){
+  document.getElementById("resetModal").style.display="flex";
+  document.getElementById("passwordBox").style.display="none";
+  document.getElementById("resetPass").value="";
+}
+function closeResetModal(){
+  document.getElementById("resetModal").style.display="none";
+}
+function showPasswordBox(){
+  document.getElementById("passwordBox").style.display="block";
+  document.getElementById("resetPass").focus();
+}
+function confirmReset(){
+  let pass=document.getElementById("resetPass").value;
+  if(pass==="0911"){
+    localStorage.removeItem(key());
+    loadData();
+    reportEl.innerText="Report generate करण्यासाठी बटण दाबा.";
+    closeResetModal();
+    alert("Data Reset झाला.");
+  }else{
+    alert("चुकीचा Password. Data Reset झालेला नाही.");
+  }
+}
+
+dateEl.value=today();
+dateEl.addEventListener("change",loadData);
+nameEl.addEventListener("input",()=>saveData(getData()));
+branchEl.addEventListener("input",()=>saveData(getData()));
+loadData();
+</script>
+</body>
+</html>
