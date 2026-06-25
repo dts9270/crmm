@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SBI Daily Work Tracker</title>
+<title>SBI Daily Work Tracker - Realtime Database</title>
 
 <style>
 *{box-sizing:border-box}
@@ -102,8 +102,12 @@ button{
   line-height:1.55;
 }
 .footer{text-align:center;font-size:11px;color:#64748b;padding:15px}
-
-/* Custom Reset Modal */
+.sync{
+  font-size:12px;
+  font-weight:900;
+  color:#0f9f6e;
+  margin-top:8px;
+}
 .modalOverlay{
   display:none;
   position:fixed;
@@ -144,7 +148,8 @@ button{
   <div class="header noPrint">
     <div class="badge">SBI DAILY PRODUCTIVITY</div>
     <h1>Daily Work Tracker</h1>
-    <p class="sub">Auto Save • WhatsApp Report • PDF Report</p>
+    <p class="sub">Realtime Database Auto Save • WhatsApp Report • PDF Report</p>
+    <div class="sync" id="syncStatus">Cloud connecting...</div>
   </div>
 
   <div class="card noPrint">
@@ -160,7 +165,7 @@ button{
 
   <div class="card noPrint">
     <div class="dash">
-      <div class="box"><small>आजची स्थिती</small><b id="status">सुरू</b></div>
+      <div class="box"><small>आजची स्थिती</small><b id="status">रिक्त</b></div>
       <div class="box"><small>सेवा प्रकार झाले</small><b id="types">00</b></div>
       <div class="box full"><small>सर्वाधिक नोंद</small><b id="topWork">-</b></div>
     </div>
@@ -189,7 +194,7 @@ button{
 <div class="modalOverlay noPrint" id="resetModal">
   <div class="modalBox">
     <h3>⚠️ Reset Confirmation</h3>
-    <p>आपण निवडलेल्या तारखेचा data reset करू इच्छिता का?</p>
+    <p>आपण निवडलेल्या Date + Name + Branch चा cloud data reset करू इच्छिता का?</p>
     <div class="modalActions">
       <button class="cancelBtn" onclick="closeResetModal()">Cancel</button>
       <button class="okBtn" onclick="showPasswordBox()">OK Reset</button>
@@ -204,7 +209,7 @@ button{
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, doc, onSnapshot, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getDatabase, ref, set, onValue, remove, get } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC_h2I3ShJhO-q5iMbUoPnbnMTU8vOy3ZY",
@@ -212,11 +217,12 @@ const firebaseConfig = {
   projectId: "tracker-635a2",
   storageBucket: "tracker-635a2.firebasestorage.app",
   messagingSenderId: "756393792218",
-  appId: "1:756393792218:web:c22b4b1fc464a7e0474be3"
+  appId: "1:756393792218:web:c22b4b1fc464a7e0474be3",
+  databaseURL: "https://tracker-635a2-default-rtdb.firebaseio.com"
 };
 
 const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+const database = getDatabase(app);
 
 const taskList=["Yono Registration","WhatsApp Banking","Feedback","Call Centre","ATM Request","Cheque Book Request","Statement","CBDC"];
 
@@ -225,65 +231,106 @@ const nameEl=document.getElementById("empName");
 const branchEl=document.getElementById("branch");
 const tasksEl=document.getElementById("tasks");
 const reportEl=document.getElementById("report");
+const syncStatus=document.getElementById("syncStatus");
 
-let currentData = defaultData();
-let unsubscribeTracker = null;
+let currentData = null;
+let unsubscribe = null;
 let saveTimer = null;
 
 function today(){return new Date().toISOString().split("T")[0]}
-function cleanId(v){return encodeURIComponent(String(v||"default").trim().replace(/\s+/g,"_") || "default")}
-function docId(){return `${dateEl.value}_${cleanId(nameEl.value)}_${cleanId(branchEl.value)}`}
-function trackerRef(){return doc(db,"sbi_daily_work_tracker",docId())}
+
+function cleanKey(v){
+  return String(v || "default")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g,"_")
+    .replace(/[.#$[\]/]/g,"_") || "default";
+}
+
+function dataKey(){
+  return `${dateEl.value}_${cleanKey(nameEl.value)}_${cleanKey(branchEl.value)}`;
+}
+
+function dataPath(){
+  return "sbi_daily_tracker/" + dataKey();
+}
 
 function defaultData(){
-  let data={date:"",name:"",branch:"",counts:{},updatedAt:Date.now()};
+  let data={name:nameEl.value||"",branch:branchEl.value||"",date:dateEl.value,counts:{},updatedAt:Date.now()};
   taskList.forEach(t=>data.counts[t]=0);
   return data;
 }
 
 function normalizeData(data){
-  let d=data || defaultData();
-  if(!d.counts)d.counts={};
-  taskList.forEach(t=>{if(typeof d.counts[t]!=="number")d.counts[t]=0});
-  d.date=dateEl.value;
-  d.name=nameEl.value;
-  d.branch=branchEl.value;
-  return d;
+  if(!data) data=defaultData();
+  if(!data.counts) data.counts={};
+  taskList.forEach(t=>{
+    if(typeof data.counts[t] !== "number") data.counts[t]=0;
+  });
+  data.name=nameEl.value || data.name || "";
+  data.branch=branchEl.value || data.branch || "";
+  data.date=dateEl.value;
+  return data;
+}
+
+function saveLastProfile(){
+  localStorage.setItem("sbi_last_date", dateEl.value);
+  localStorage.setItem("sbi_last_name", nameEl.value);
+  localStorage.setItem("sbi_last_branch", branchEl.value);
+}
+
+function loadLastProfile(){
+  dateEl.value = localStorage.getItem("sbi_last_date") || today();
+  nameEl.value = localStorage.getItem("sbi_last_name") || "";
+  branchEl.value = localStorage.getItem("sbi_last_branch") || "";
 }
 
 async function saveCloud(){
-  currentData=normalizeData(currentData);
+  if(!dateEl.value) dateEl.value=today();
+  currentData = normalizeData(currentData);
+  currentData.name=nameEl.value;
+  currentData.branch=branchEl.value;
+  currentData.date=dateEl.value;
   currentData.updatedAt=Date.now();
-  localStorage.setItem("sbi_last_name",nameEl.value);
-  localStorage.setItem("sbi_last_branch",branchEl.value);
-  await setDoc(trackerRef(),currentData,{merge:true});
+  saveLastProfile();
+  syncStatus.innerText="Cloud saving...";
+  await set(ref(database, dataPath()), currentData);
+  syncStatus.innerText="✅ Cloud saved";
 }
 
-function autoSaveCloud(){
+function scheduleSave(){
   clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>saveCloud().catch(()=>{}),450);
+  saveTimer=setTimeout(saveCloud,400);
 }
 
 function listenCloud(){
-  if(unsubscribeTracker)unsubscribeTracker();
+  if(unsubscribe) unsubscribe();
+
+  saveLastProfile();
   currentData=defaultData();
   renderTasks();
 
-  unsubscribeTracker=onSnapshot(trackerRef(),snap=>{
-    if(snap.exists()){
-      currentData=normalizeData(snap.data());
+  syncStatus.innerText="Cloud loading...";
+  const r=ref(database, dataPath());
+
+  unsubscribe=onValue(r,(snapshot)=>{
+    if(snapshot.exists()){
+      currentData=normalizeData(snapshot.val());
+      syncStatus.innerText="✅ Cloud data loaded";
     }else{
-      currentData=normalizeData(defaultData());
+      currentData=defaultData();
+      syncStatus.innerText="नवीन दिवस / नवीन Profile";
     }
     renderTasks();
-  },err=>{
-    alert("Firebase connection error. कृपया internet आणि Firestore rules check करा.");
-    console.error(err);
+  },(error)=>{
+    syncStatus.innerText="❌ Firebase error: " + error.message;
   });
 }
 
 function renderTasks(){
+  if(!currentData) currentData=defaultData();
   currentData=normalizeData(currentData);
+
   tasksEl.innerHTML="";
   taskList.forEach(task=>{
     let row=document.createElement("div");
@@ -295,38 +342,41 @@ function renderTasks(){
       <button class="add" data-task="${task}">+ Add</button>`;
     tasksEl.appendChild(row);
   });
+
+  document.querySelectorAll(".add").forEach(btn=>{
+    btn.onclick=()=>addTask(btn.dataset.task);
+  });
+  document.querySelectorAll(".minus").forEach(btn=>{
+    btn.onclick=()=>minusTask(btn.dataset.task);
+  });
+
   updateDashboard();
 }
 
-window.addTask=async function(task){
+function addTask(task){
   currentData=normalizeData(currentData);
   currentData.counts[task]=(currentData.counts[task]||0)+1;
   renderTasks();
-  await saveCloud();
+  saveCloud();
 }
 
-window.minusTask=async function(task){
+function minusTask(task){
   currentData=normalizeData(currentData);
-  if((currentData.counts[task]||0)>0)currentData.counts[task]--;
+  if((currentData.counts[task]||0)>0) currentData.counts[task]--;
   renderTasks();
-  await saveCloud();
+  saveCloud();
 }
-
-tasksEl.addEventListener("click",e=>{
-  const task=e.target.getAttribute("data-task");
-  if(!task)return;
-  if(e.target.classList.contains("add"))window.addTask(task);
-  if(e.target.classList.contains("minus"))window.minusTask(task);
-});
 
 function updateDashboard(){
+  currentData=normalizeData(currentData);
   let done=taskList.filter(t=>(currentData.counts[t]||0)>0);
   document.getElementById("types").innerText=String(done.length).padStart(2,"0");
   document.getElementById("status").innerText=done.length>0?"नोंद सुरू":"रिक्त";
   let top="-",max=0;
   taskList.forEach(t=>{
-    if((currentData.counts[t]||0)>max){
-      max=currentData.counts[t];
+    const value=currentData.counts[t]||0;
+    if(value>max){
+      max=value;
       top=t+" - "+String(max).padStart(2,"0");
     }
   });
@@ -341,12 +391,17 @@ function formatDate(d){
 
 window.generateReport=function(){
   currentData=normalizeData(currentData);
-  autoSaveCloud();
   let lines="";
   taskList.forEach(t=>{
     lines+=`🎯 *${t}* :- ${String(currentData.counts[t]||0).padStart(2,"0")}\n`;
   });
-  reportEl.innerText=`*Date* :- ${formatDate(dateEl.value)}\n\n*Name* :- ${nameEl.value || "-"}\n\n*Branch* :- ${branchEl.value || "-"}\n\n${lines}`;
+  reportEl.innerText=`*Date* :- ${formatDate(dateEl.value)}
+
+*Name* :- ${nameEl.value || "-"}
+
+*Branch* :- ${branchEl.value || "-"}
+
+${lines}`;
   return reportEl.innerText;
 }
 
@@ -365,13 +420,21 @@ window.openResetModal=function(){
   document.getElementById("passwordBox").style.display="none";
   document.getElementById("resetPass").value="";
 }
-window.closeResetModal=function(){document.getElementById("resetModal").style.display="none"}
-window.showPasswordBox=function(){document.getElementById("passwordBox").style.display="block";document.getElementById("resetPass").focus()}
+
+window.closeResetModal=function(){
+  document.getElementById("resetModal").style.display="none";
+}
+
+window.showPasswordBox=function(){
+  document.getElementById("passwordBox").style.display="block";
+  document.getElementById("resetPass").focus();
+}
+
 window.confirmReset=async function(){
   let pass=document.getElementById("resetPass").value;
   if(pass==="0911"){
-    await deleteDoc(trackerRef());
-    currentData=normalizeData(defaultData());
+    await remove(ref(database, dataPath()));
+    currentData=defaultData();
     renderTasks();
     reportEl.innerText="Report generate करण्यासाठी बटण दाबा.";
     window.closeResetModal();
@@ -381,17 +444,16 @@ window.confirmReset=async function(){
   }
 }
 
-dateEl.value=today();
-nameEl.value=localStorage.getItem("sbi_last_name")||"";
-branchEl.value=localStorage.getItem("sbi_last_branch")||"";
-
 dateEl.addEventListener("change",listenCloud);
 nameEl.addEventListener("change",listenCloud);
 branchEl.addEventListener("change",listenCloud);
-nameEl.addEventListener("input",autoSaveCloud);
-branchEl.addEventListener("input",autoSaveCloud);
+nameEl.addEventListener("input",()=>{saveLastProfile();});
+branchEl.addEventListener("input",()=>{saveLastProfile();});
 
+loadLastProfile();
 listenCloud();
+
+window.addEventListener("beforeunload",()=>saveLastProfile());
 </script>
 </body>
 </html>
