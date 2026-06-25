@@ -202,7 +202,22 @@ button{
   </div>
 </div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getFirestore, doc, onSnapshot, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC_h2I3ShJhO-q5iMbUoPnbnMTU8vOy3ZY",
+  authDomain: "tracker-635a2.firebaseapp.com",
+  projectId: "tracker-635a2",
+  storageBucket: "tracker-635a2.firebasestorage.app",
+  messagingSenderId: "756393792218",
+  appId: "1:756393792218:web:c22b4b1fc464a7e0474be3"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
 const taskList=["Yono Registration","WhatsApp Banking","Feedback","Call Centre","ATM Request","Cheque Book Request","Statement","CBDC"];
 
 const dateEl=document.getElementById("date");
@@ -211,127 +226,172 @@ const branchEl=document.getElementById("branch");
 const tasksEl=document.getElementById("tasks");
 const reportEl=document.getElementById("report");
 
+let currentData = defaultData();
+let unsubscribeTracker = null;
+let saveTimer = null;
+
 function today(){return new Date().toISOString().split("T")[0]}
-function key(){return "sbi_daily_tracker_" + dateEl.value}
-function getData(){
-  let saved=localStorage.getItem(key());
-  if(saved) return JSON.parse(saved);
-  let data={name:"",branch:"",counts:{}};
+function cleanId(v){return encodeURIComponent(String(v||"default").trim().replace(/\s+/g,"_") || "default")}
+function docId(){return `${dateEl.value}_${cleanId(nameEl.value)}_${cleanId(branchEl.value)}`}
+function trackerRef(){return doc(db,"sbi_daily_work_tracker",docId())}
+
+function defaultData(){
+  let data={date:"",name:"",branch:"",counts:{},updatedAt:Date.now()};
   taskList.forEach(t=>data.counts[t]=0);
   return data;
 }
-function saveData(data){
-  data.name=nameEl.value;
-  data.branch=branchEl.value;
-  localStorage.setItem(key(),JSON.stringify(data));
+
+function normalizeData(data){
+  let d=data || defaultData();
+  if(!d.counts)d.counts={};
+  taskList.forEach(t=>{if(typeof d.counts[t]!=="number")d.counts[t]=0});
+  d.date=dateEl.value;
+  d.name=nameEl.value;
+  d.branch=branchEl.value;
+  return d;
 }
-function loadData(){
-  let data=getData();
-  nameEl.value=data.name||"";
-  branchEl.value=data.branch||"";
+
+async function saveCloud(){
+  currentData=normalizeData(currentData);
+  currentData.updatedAt=Date.now();
+  localStorage.setItem("sbi_last_name",nameEl.value);
+  localStorage.setItem("sbi_last_branch",branchEl.value);
+  await setDoc(trackerRef(),currentData,{merge:true});
+}
+
+function autoSaveCloud(){
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>saveCloud().catch(()=>{}),450);
+}
+
+function listenCloud(){
+  if(unsubscribeTracker)unsubscribeTracker();
+  currentData=defaultData();
   renderTasks();
+
+  unsubscribeTracker=onSnapshot(trackerRef(),snap=>{
+    if(snap.exists()){
+      currentData=normalizeData(snap.data());
+    }else{
+      currentData=normalizeData(defaultData());
+    }
+    renderTasks();
+  },err=>{
+    alert("Firebase connection error. कृपया internet आणि Firestore rules check करा.");
+    console.error(err);
+  });
 }
+
 function renderTasks(){
-  let data=getData();
+  currentData=normalizeData(currentData);
   tasksEl.innerHTML="";
   taskList.forEach(task=>{
     let row=document.createElement("div");
     row.className="task";
     row.innerHTML=`
       <div class="taskName">${task}</div>
-      <button class="minus" onclick="minusTask('${task}')">−</button>
-      <div class="count">${String(data.counts[task]).padStart(2,"0")}</div>
-      <button class="add" onclick="addTask('${task}')">+ Add</button>`;
+      <button class="minus" data-task="${task}">−</button>
+      <div class="count">${String(currentData.counts[task]||0).padStart(2,"0")}</div>
+      <button class="add" data-task="${task}">+ Add</button>`;
     tasksEl.appendChild(row);
   });
   updateDashboard();
 }
-function addTask(task){
-  let data=getData();
-  data.counts[task]++;
-  saveData(data);
+
+window.addTask=async function(task){
+  currentData=normalizeData(currentData);
+  currentData.counts[task]=(currentData.counts[task]||0)+1;
   renderTasks();
+  await saveCloud();
 }
-function minusTask(task){
-  let data=getData();
-  if(data.counts[task]>0)data.counts[task]--;
-  saveData(data);
+
+window.minusTask=async function(task){
+  currentData=normalizeData(currentData);
+  if((currentData.counts[task]||0)>0)currentData.counts[task]--;
   renderTasks();
+  await saveCloud();
 }
+
+tasksEl.addEventListener("click",e=>{
+  const task=e.target.getAttribute("data-task");
+  if(!task)return;
+  if(e.target.classList.contains("add"))window.addTask(task);
+  if(e.target.classList.contains("minus"))window.minusTask(task);
+});
+
 function updateDashboard(){
-  let data=getData();
-  let done=taskList.filter(t=>data.counts[t]>0);
+  let done=taskList.filter(t=>(currentData.counts[t]||0)>0);
   document.getElementById("types").innerText=String(done.length).padStart(2,"0");
   document.getElementById("status").innerText=done.length>0?"नोंद सुरू":"रिक्त";
   let top="-",max=0;
   taskList.forEach(t=>{
-    if(data.counts[t]>max){
-      max=data.counts[t];
+    if((currentData.counts[t]||0)>max){
+      max=currentData.counts[t];
       top=t+" - "+String(max).padStart(2,"0");
     }
   });
   document.getElementById("topWork").innerText=top;
 }
+
 function formatDate(d){
   if(!d)return "-";
   let [y,m,day]=d.split("-");
   return `${day}/${m}/${y}`;
 }
-function generateReport(){
-  let data=getData();
-  saveData(data);
+
+window.generateReport=function(){
+  currentData=normalizeData(currentData);
+  autoSaveCloud();
   let lines="";
   taskList.forEach(t=>{
-    lines+=`🎯 *${t}* :- ${String(data.counts[t]).padStart(2,"0")}\n`;
+    lines+=`🎯 *${t}* :- ${String(currentData.counts[t]||0).padStart(2,"0")}\n`;
   });
-  reportEl.innerText=`*Date* :- ${formatDate(dateEl.value)}
-
-*Name* :- ${nameEl.value || "-"}
-
-*Branch* :- ${branchEl.value || "-"}
-
-${lines}`;
+  reportEl.innerText=`*Date* :- ${formatDate(dateEl.value)}\n\n*Name* :- ${nameEl.value || "-"}\n\n*Branch* :- ${branchEl.value || "-"}\n\n${lines}`;
   return reportEl.innerText;
 }
-function copyReport(){
-  let text=generateReport();
+
+window.copyReport=function(){
+  let text=window.generateReport();
   navigator.clipboard.writeText(text).then(()=>alert("WhatsApp Report Copy झाला.")).catch(()=>alert("Copy support नाही. Report manually copy करा."));
 }
-function downloadPDF(){
-  generateReport();
+
+window.downloadPDF=function(){
+  window.generateReport();
   window.print();
 }
 
-function openResetModal(){
+window.openResetModal=function(){
   document.getElementById("resetModal").style.display="flex";
   document.getElementById("passwordBox").style.display="none";
   document.getElementById("resetPass").value="";
 }
-function closeResetModal(){
-  document.getElementById("resetModal").style.display="none";
-}
-function showPasswordBox(){
-  document.getElementById("passwordBox").style.display="block";
-  document.getElementById("resetPass").focus();
-}
-function confirmReset(){
+window.closeResetModal=function(){document.getElementById("resetModal").style.display="none"}
+window.showPasswordBox=function(){document.getElementById("passwordBox").style.display="block";document.getElementById("resetPass").focus()}
+window.confirmReset=async function(){
   let pass=document.getElementById("resetPass").value;
   if(pass==="0911"){
-    localStorage.removeItem(key());
-    loadData();
+    await deleteDoc(trackerRef());
+    currentData=normalizeData(defaultData());
+    renderTasks();
     reportEl.innerText="Report generate करण्यासाठी बटण दाबा.";
-    closeResetModal();
-    alert("Data Reset झाला.");
+    window.closeResetModal();
+    alert("Cloud Data Reset झाला.");
   }else{
     alert("चुकीचा Password. Data Reset झालेला नाही.");
   }
 }
 
 dateEl.value=today();
-dateEl.addEventListener("change",loadData);
-nameEl.addEventListener("input",()=>saveData(getData()));
-branchEl.addEventListener("input",()=>saveData(getData()));
-loadData();
+nameEl.value=localStorage.getItem("sbi_last_name")||"";
+branchEl.value=localStorage.getItem("sbi_last_branch")||"";
+
+dateEl.addEventListener("change",listenCloud);
+nameEl.addEventListener("change",listenCloud);
+branchEl.addEventListener("change",listenCloud);
+nameEl.addEventListener("input",autoSaveCloud);
+branchEl.addEventListener("input",autoSaveCloud);
+
+listenCloud();
 </script>
 </body>
 </html>
